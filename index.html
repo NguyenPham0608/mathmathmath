@@ -3,7 +3,7 @@
 <head>
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
-<title>Times Tables & Division</title>
+<title>Times Tables, Division & Fractions</title>
 <link rel="stylesheet" href="style.css">
 </head>
 <body>
@@ -30,6 +30,7 @@
     <div class="seg">
       <button id="tabMul" class="on" aria-label="Multiplication" aria-pressed="true">×</button>
       <button id="tabDiv" aria-label="Division" aria-pressed="false">÷</button>
+      <button id="tabFrac" aria-label="Adding fractions" aria-pressed="false">½</button>
     </div>
   </div>
 
@@ -47,7 +48,7 @@
 
   <label class="setting">
     <span class="setting-label">Problem time limit</span>
-    <span class="field"><input id="limit" type="text" value="10" autocomplete="off" title="Seconds, 1 to 10. Empty for no limit."></span>
+    <span class="field"><input id="limit" type="text" value="10" autocomplete="off" title="Seconds, 1 to 60. Empty for no limit."></span>
   </label>
 
   <label class="setting">

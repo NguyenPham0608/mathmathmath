@@ -1,4 +1,4 @@
-const MAX_SECONDS = 10;  // largest time limit
+const MAX_SECONDS = 60;  // largest time limit (fractions can take a while)
   const MAX_SESSION = 100; // largest session length
   let maxNumber = 10;      // largest number in a problem, set by the difficulty slider
   let sessionLength = 20;  // questions per session
@@ -23,7 +23,24 @@ const MAX_SECONDS = 10;  // largest time limit
     return Math.floor(Math.random() * (max - min + 1)) + min;
   }
 
+  function gcd(a, b) {
+    return b ? gcd(b, a % b) : a;
+  }
+
   function makeQuestion() {
+    if (mode === "frac") {
+      // Two proper fractions. Denominators go up to the difficulty, but at
+      // least 4 so the easiest setting isn't always 1/2 + 1/2.
+      const top = Math.max(maxNumber, 4);
+      const b = randInt(2, top);
+      const d = randInt(2, top);
+      const a = randInt(1, b - 1);
+      const c = randInt(1, d - 1);
+      const num = a * d + c * b;
+      const den = b * d;
+      const g = gcd(num, den);
+      return { a, b, c, d, num: num / g, den: den / g };  // answer in lowest terms
+    }
     const x = randInt(1, maxNumber);
     const y = randInt(1, maxNumber);
     if (mode === "mul") return { a: x, b: y, answer: x * y };
@@ -31,40 +48,73 @@ const MAX_SECONDS = 10;  // largest time limit
     return { a: x * y, b: x, answer: y };
   }
 
-  function makeInput() {
+  // The numerator box is #answer in every mode; fractions add #den below it
+  function makeInput(id = "answer") {
     const input = document.createElement("input");
     input.type = "text";
-    input.id = "answer";
+    input.id = id;
+    input.className = "ans";
     input.autocomplete = "off";
+    input.inputMode = "numeric";
     input.addEventListener("input", () => {
       input.value = input.value.replace(/[^0-9]/g, "");
-      fitAnswer();
+      fitAnswer(input);
     });
     input.addEventListener("keydown", (e) => {
-      if (e.key === "Enter") check();
+      if (e.key === "Enter") return check();
+      if (mode !== "frac" || input.readOnly) return;
+      // "/" or arrows hop between numerator and denominator;
+      // Backspace in an empty denominator goes back up
+      const toDen = id === "answer" && (e.key === "/" || e.key === "ArrowDown");
+      const toNum = id === "den" && (e.key === "ArrowUp" || (e.key === "Backspace" && input.value === ""));
+      if (toDen || toNum || e.key === "/") e.preventDefault();
+      if (toDen) $("den").focus();
+      if (toNum) $("answer").focus();
     });
     return input;
   }
 
   // Answer box is exactly as wide as its digits, so it lines up under the numbers
-  function fitAnswer() {
-    const input = $("answer");
+  function fitAnswer(input = $("answer")) {
     input.style.width = `calc(${Math.max(1, input.value.length)}ch + 0.05em)`;
   }
 
-  // Both modes use the same column: first number, sign and second number,
-  // bar, then the answer right under it
+  function fracHTML(n, d, cls = "") {
+    return `<span class="frac ${cls}"><span>${n}</span><span class="fbar"></span><span>${d}</span></span>`;
+  }
+
+  // × and ÷ use the same column: first number, sign and second number,
+  // bar, then the answer right under it. Fractions go in a row instead:
+  // a/b + c/d = ?/?
   function renderProblem() {
-    const sign = mode === "mul" ? "×" : "÷";
     const box = $("problem");
-    box.innerHTML = `
-      <div class="stack">
-        <div class="line"><span>${current.a}</span></div>
-        <div class="line"><span class="op">${sign}</span><span>${current.b}</span></div>
-        <div class="bar"></div>
-        <div class="line" id="answerLine"><span class="op mark" id="mark"></span></div>
-      </div>`;
-    $("answerLine").appendChild(makeInput());
+    box.classList.toggle("fracmode", mode === "frac");
+    if (mode === "frac") {
+      box.innerHTML = `
+        <div class="eq">
+          ${fracHTML(current.a, current.b)}
+          <span class="op">+</span>
+          ${fracHTML(current.c, current.d)}
+          <span class="op">=</span>
+          <span class="slot" id="slot">
+            <span class="frac" id="answerFrac"><span class="fbar"></span></span>
+            <span class="mark" id="mark"></span>
+          </span>
+        </div>`;
+      const frac = $("answerFrac");
+      frac.prepend(makeInput("answer"));
+      frac.append(makeInput("den"));
+    } else {
+      const sign = mode === "mul" ? "×" : "÷";
+      box.innerHTML = `
+        <div class="stack">
+          <div class="line"><span>${current.a}</span></div>
+          <div class="line"><span class="op">${sign}</span><span>${current.b}</span></div>
+          <div class="bar"></div>
+          <div class="line" id="answerLine"><span class="op mark" id="mark"></span></div>
+        </div>`;
+      $("answerLine").appendChild(makeInput());
+    }
     // Don't pull focus out of the settings panel while it's open
     if (!panelOpen) $("answer").focus();
   }
@@ -135,20 +185,25 @@ const MAX_SECONDS = 10;  // largest time limit
     stopTimer();
     restartListening();
     const q = current;
-    const input = $("answer");
-    input.readOnly = true;
+    const inputs = document.querySelectorAll(".ans");
+    inputs.forEach((input) => {
+      input.readOnly = true;
+      input.classList.add(right ? "good" : "bad");
+    });
     if (right) {
-      input.classList.add("good");
       setTimeout(() => {
         if (current === q) resolve(true);  // skip if settings started a new session
       }, 300);
     } else {
-      input.classList.add("bad");
       $("mark").innerHTML = `
         <svg viewBox="0 0 24 24" width="0.55em" height="0.55em" fill="none" stroke="currentColor" stroke-width="3.5" stroke-linecap="round" aria-label="Wrong">
           <line x1="5" y1="5" x2="19" y2="19"/><line x1="19" y1="5" x2="5" y2="19"/>
         </svg>`;
-      $("answerLine").insertAdjacentHTML("afterend", `<div class="line fix">${q.answer}</div>`);
+      if (mode === "frac") {
+        $("slot").insertAdjacentHTML("beforeend", fracHTML(q.num, q.den, "fix"));
+      } else {
+        $("answerLine").insertAdjacentHTML("afterend", `<div class="line fix">${q.answer}</div>`);
+      }
       waiting = true;
     }
   }
@@ -224,16 +279,34 @@ const MAX_SECONDS = 10;  // largest time limit
     }
     if (!current || locked) return;
     const raw = $("answer").value.trim();
+    if (mode === "frac") {
+      // Any equal fraction counts (2/4 for 1/2); a half-filled answer just
+      // moves the cursor to the empty box
+      const den = $("den").value.trim();
+      if (raw === "" && den === "") return;
+      if (raw === "") return $("answer").focus();
+      if (den === "") return $("den").focus();
+      finish(Number(den) > 0 && Number(raw) * current.den === current.num * Number(den));
+      return;
+    }
     if (raw === "") return;
     finish(Number(raw) === current.answer);
   }
 
+  const TABS = { mul: "tabMul", div: "tabDiv", frac: "tabFrac" };
+
   function setMode(m) {
     mode = m;
-    $("tabMul").classList.toggle("on", m === "mul");
-    $("tabDiv").classList.toggle("on", m === "div");
-    $("tabMul").setAttribute("aria-pressed", String(m === "mul"));
-    $("tabDiv").setAttribute("aria-pressed", String(m === "div"));
+    for (const [key, id] of Object.entries(TABS)) {
+      $(id).classList.toggle("on", m === key);
+      $(id).setAttribute("aria-pressed", String(m === key));
+    }
+    // Voice answers only understand whole numbers
+    if (SpeechRec) {
+      if (m === "frac" && voiceOn) toggleVoice();
+      $("voice").disabled = m === "frac";
+      updateVoiceButton();
+    }
     refreshVoiceHints();
     newSession();
   }
@@ -430,7 +503,8 @@ const MAX_SECONDS = 10;  // largest time limit
     const btn = $("voice");
     btn.classList.toggle("on", voiceOn);
     btn.setAttribute("aria-pressed", String(voiceOn));
-    btn.title = voiceOn ? "Voice answers on" : "Voice answers off";
+    btn.title = mode === "frac" ? "Voice answers don't work with fractions"
+      : voiceOn ? "Voice answers on" : "Voice answers off";
   }
 
   function setupVoice() {
@@ -687,6 +761,7 @@ const MAX_SECONDS = 10;  // largest time limit
   $("backdrop").onclick = () => setPanel(false);
   $("tabMul").onclick = () => setMode("mul");
   $("tabDiv").onclick = () => setMode("div");
+  $("tabFrac").onclick = () => setMode("frac");
   $("voice").onclick = toggleVoice;
 
   paintSlider();
