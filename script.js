@@ -133,6 +133,7 @@ const MAX_SECONDS = 10;  // largest time limit
   function finish(right) {
     locked = true;
     stopTimer();
+    restartListening();
     const q = current;
     const input = $("answer");
     input.readOnly = true;
@@ -421,7 +422,7 @@ const MAX_SECONDS = 10;  // largest time limit
   let hintsOK = true;        // false if the recognizer refuses number hints
   let heard = null;          // the latest results from the recognizer
   let usedResult = 0;        // results before this index are used up or stale,
-  let usedNums = 0;          // and so are this many numbers at the start of that one
+  let usedSeq = [];          // and so are these numbers at the start of that one
   let pendingMatch = null;   // short wait before accepting a mid-sentence match
   let restartDelay = 0;
 
@@ -446,7 +447,7 @@ const MAX_SECONDS = 10;  // largest time limit
     recognizer.onstart = () => {
       heard = null;
       usedResult = 0;
-      usedNums = 0;
+      usedSeq = [];
     };
     // Keep listening until voice is turned off
     recognizer.onend = () => {
@@ -477,8 +478,10 @@ const MAX_SECONDS = 10;  // largest time limit
     if ("phrases" in recognizer && window.SpeechRecognitionPhrase) {
       recognizer.phrases = useLocal && hintsOK
         ? possibleAnswers().flatMap((n) => [
-            new SpeechRecognitionPhrase(String(n), 3),
-            new SpeechRecognitionPhrase(numberWords(n), 3),
+            // 2: at 3 "six" comes out as "sixty sixty six" when others are
+            // talking; at 1 "two" isn't heard at all
+            new SpeechRecognitionPhrase(String(n), 2),
+            new SpeechRecognitionPhrase(numberWords(n), 2),
           ])
         : [];
     }
@@ -517,25 +520,44 @@ const MAX_SECONDS = 10;  // largest time limit
     if (voiceOn && useLocal && recognizer) recognizer.abort();
   }
 
+  function cancelPending() {
+    clearTimeout(pendingMatch);
+    pendingMatch = null;
+  }
+
   function onVoiceResult(e) {
     heard = e.results;
-    clearTimeout(pendingMatch);
     // Nothing is being asked right now, so what's heard now can't count later
     if (ended || !current || panelOpen || locked) {
+      cancelPending();
       useUpTo(heard.length - 1);
       return;
     }
+    let stillMatches = false;
     for (let i = Math.max(e.resultIndex, usedResult); i < heard.length; i++) {
-      if (useResult(heard[i], i)) return;
+      const r = useResult(heard[i], i);
+      if (r === true) return;
+      if (r === "wait") stillMatches = true;
     }
+    // The short wait keeps running while the answer is still what's heard:
+    // other sounds in the room make the recognizer send updates nonstop
+    if (!stillMatches) cancelPending();
   }
 
-  // Reads one result; returns true once it has answered the question
+  // How many numbers at the start of `nums` are ones already used up
+  function usedPrefix(nums) {
+    let n = 0;
+    while (n < usedSeq.length && n < nums.length && nums[n] === usedSeq[n]) n++;
+    return n;
+  }
+
+  // Reads one result; returns true once it has answered the question, or
+  // "wait" when the answer was heard but more speech could still change it
   function useResult(result, index) {
-    const skip = index === usedResult ? usedNums : 0;
     const guesses = [];
     for (let j = 0; j < result.length; j++) {
-      const nums = numbersIn(result[j].transcript).slice(skip);
+      let nums = numbersIn(result[j].transcript);
+      if (index === usedResult) nums = nums.slice(usedPrefix(nums));
       if (nums.length) guesses.push(nums[nums.length - 1]);
     }
     if (!guesses.length) return false;
@@ -544,11 +566,19 @@ const MAX_SECONDS = 10;  // largest time limit
     if (guesses.includes(answer)) {
       // Right. Mid-sentence, wait a moment only if "six" could still become "sixteen".
       if (result.isFinal || !couldGrow(answer)) {
+        cancelPending();
         answerByVoice(answer, index);
         return true;
       }
-      pendingMatch = setTimeout(() => answerByVoice(answer, index), 250);
-      return false;
+      $("answer").value = String(answer);  // show it was heard
+      fitAnswer();
+      if (!pendingMatch) {
+        pendingMatch = setTimeout(() => {
+          pendingMatch = null;
+          answerByVoice(answer, index);
+        }, 250);
+      }
+      return "wait";
     }
     // A number no question here has as its answer ("sixty" when dividing) is
     // a mishearing: show it, but don't mark it wrong
@@ -571,25 +601,39 @@ const MAX_SECONDS = 10;  // largest time limit
 
   // Everything heard so far, up to result `index`, is used up. A result
   // still in progress stays open: numbers said after this point still count,
-  // so a quick next answer isn't lost if it joins the same result.
+  // so a quick next answer isn't lost if it joins the same result. The used
+  // numbers are kept, not just counted: a short word like "two" sometimes
+  // never gets a final result, and the next word then replaces it in the
+  // same result instead of being added after it.
   function useUpTo(index) {
     if (index < usedResult) return;
     const result = heard && heard[index];
     if (!result || result.isFinal) {
       usedResult = index + 1;
-      usedNums = 0;
+      usedSeq = [];
     } else {
-      const count = numbersIn(result[0].transcript).length;
-      usedNums = index === usedResult ? Math.max(usedNums, count) : count;
+      const seq = numbersIn(result[0].transcript);
+      // keep the longer list if the result only dropped numbers it had before
+      if (index !== usedResult || usedPrefix(seq) < seq.length) usedSeq = seq;
       usedResult = index;
     }
   }
 
   // Ignore everything heard so far, so speech from one question can't
-  // answer the next. Listening keeps running, so nothing said next is lost.
+  // answer the next
   function skipHeard() {
-    clearTimeout(pendingMatch);
+    cancelPending();
     if (heard) useUpTo(heard.length - 1);
+  }
+
+  // Start listening afresh (onend starts it again) so the next answer lands
+  // in a new result: a short answer like "two" often never gets a final
+  // result, and what's said next then replaces it in the same result, where
+  // it can look like the old answer heard again. Done once, as soon as an
+  // answer is judged, so the ~40ms gap falls while the result is being shown
+  // and not just as the next question appears.
+  function restartListening() {
+    if (voiceOn && recognizer) recognizer.abort();
   }
 
   function startListening() {
@@ -608,7 +652,7 @@ const MAX_SECONDS = 10;  // largest time limit
 
   async function toggleVoice() {
     voiceOn = !voiceOn;
-    clearTimeout(pendingMatch);
+    cancelPending();
     updateVoiceButton();
     if (voiceOn) {
       if (!useLocal) await tryLocal();
