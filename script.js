@@ -3,6 +3,7 @@ const MAX_SECONDS = 60;  // largest time limit (fractions can take a while)
   let maxNumber = 10;      // largest number in a problem, set by the difficulty slider
   let sessionLength = 20;  // questions per session
   let mode = "mul";
+  let fracKind = "mix";    // fraction denominators: "same", "diff" or "mix"
   let current = null;
   let done = 0;            // questions finished this session
   let score = 0;           // questions answered right on the first try
@@ -31,9 +32,13 @@ const MAX_SECONDS = 60;  // largest time limit (fractions can take a while)
     if (mode === "frac") {
       // Two proper fractions. Denominators go up to the difficulty, but at
       // least 4 so the easiest setting isn't always 1/2 + 1/2.
+      // "same" keeps the denominators equal, "diff" makes them differ,
+      // "mix" is half and half.
       const top = Math.max(maxNumber, 4);
+      const same = fracKind === "same" || (fracKind === "mix" && Math.random() < 0.5);
       const b = randInt(2, top);
-      const d = randInt(2, top);
+      let d = b;
+      if (!same) while (d === b) d = randInt(2, top);
       const a = randInt(1, b - 1);
       const c = randInt(1, d - 1);
       const num = a * d + c * b;
@@ -301,6 +306,7 @@ const MAX_SECONDS = 60;  // largest time limit (fractions can take a while)
       $(id).classList.toggle("on", m === key);
       $(id).setAttribute("aria-pressed", String(m === key));
     }
+    $("fracSetting").hidden = m !== "frac";
     // Voice answers only understand whole numbers
     if (SpeechRec) {
       if (m === "frac" && voiceOn) toggleVoice();
@@ -308,6 +314,17 @@ const MAX_SECONDS = 60;  // largest time limit (fractions can take a while)
       updateVoiceButton();
     }
     refreshVoiceHints();
+    newSession();
+  }
+
+  const FRAC_TABS = { same: "fracSame", diff: "fracDiff", mix: "fracMix" };
+
+  function setFracKind(k) {
+    fracKind = k;
+    for (const [key, id] of Object.entries(FRAC_TABS)) {
+      $(id).classList.toggle("on", k === key);
+      $(id).setAttribute("aria-pressed", String(k === key));
+    }
     newSession();
   }
 
@@ -762,6 +779,7 @@ const MAX_SECONDS = 60;  // largest time limit (fractions can take a while)
   $("tabMul").onclick = () => setMode("mul");
   $("tabDiv").onclick = () => setMode("div");
   $("tabFrac").onclick = () => setMode("frac");
+  for (const [key, id] of Object.entries(FRAC_TABS)) $(id).onclick = () => setFracKind(key);
   $("voice").onclick = toggleVoice;
 
   paintSlider();
