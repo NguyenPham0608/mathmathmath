@@ -288,7 +288,6 @@ const MAX_SECONDS = 60;  // largest time limit (fractions can take a while)
       // Any equal fraction counts (2/4 for 1/2); a half-filled answer just
       // moves the cursor to the empty box
       const den = $("den").value.trim();
-      if (raw === "" && den === "") return;
       if (raw === "") return $("answer").focus();
       if (den === "") return $("den").focus();
       finish(Number(den) > 0 && Number(raw) * current.den === current.num * Number(den));
@@ -768,7 +767,9 @@ const MAX_SECONDS = 60;  // largest time limit (fractions can take a while)
     }
     // Enter moves on from a wrong answer even if the answer box lost focus
     // (when it has focus, its own Enter handler already does this)
-    if (waiting && !panelOpen && e.key === "Enter" && e.target === document.body) {
+    // Same for a half-filled fraction: Enter jumps back to the empty box
+    if ((waiting || (mode === "frac" && !locked && !ended)) && !panelOpen &&
+        e.key === "Enter" && e.target === document.body) {
       check();
     }
   });
