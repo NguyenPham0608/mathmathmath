@@ -3,7 +3,7 @@ const MAX_SECONDS = 60;  // largest time limit (fractions can take a while)
   let maxNumber = 10;      // largest number in a problem, set by the difficulty slider
   let sessionLength = 20;  // questions per session
   let mode = "mul";
-  let fracKind = "mix";    // fraction denominators: "same", "diff" or "mix"
+  let fracKind = "same";   // fraction denominators: "same", "diff" or "multiple"
   let current = null;
   let done = 0;            // questions finished this session
   let score = 0;           // questions answered right on the first try
@@ -33,12 +33,22 @@ const MAX_SECONDS = 60;  // largest time limit (fractions can take a while)
       // Two proper fractions. Denominators go up to the difficulty, but at
       // least 4 so the easiest setting isn't always 1/2 + 1/2.
       // "same" keeps the denominators equal, "diff" makes them differ,
-      // "mix" is half and half.
+      // "multiple" makes one a multiple of the other (1/3 + 1/6).
       const top = Math.max(maxNumber, 4);
-      const same = fracKind === "same" || (fracKind === "mix" && Math.random() < 0.5);
-      const b = randInt(2, top);
-      let d = b;
-      if (!same) while (d === b) d = randInt(2, top);
+      let b, d;
+      if (fracKind === "multiple") {
+        // Every pair like 3 and 6 up to the limit, equally likely, either way round
+        const pairs = [];
+        for (let s = 2; s * 2 <= top; s++) {
+          for (let m = s * 2; m <= top; m += s) pairs.push([s, m]);
+        }
+        [b, d] = pairs[randInt(0, pairs.length - 1)];
+        if (Math.random() < 0.5) [b, d] = [d, b];
+      } else {
+        b = randInt(2, top);
+        d = b;
+        if (fracKind === "diff") while (d === b) d = randInt(2, top);
+      }
       const a = randInt(1, b - 1);
       const c = randInt(1, d - 1);
       const num = a * d + c * b;
@@ -316,7 +326,7 @@ const MAX_SECONDS = 60;  // largest time limit (fractions can take a while)
     newSession();
   }
 
-  const FRAC_TABS = { same: "fracSame", diff: "fracDiff", mix: "fracMix" };
+  const FRAC_TABS = { same: "fracSame", diff: "fracDiff", multiple: "fracMultiple" };
 
   function setFracKind(k) {
     fracKind = k;
